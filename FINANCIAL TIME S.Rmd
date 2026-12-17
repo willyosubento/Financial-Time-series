@@ -1,0 +1,211 @@
+---
+title: "FINANCIAL TIME SERIES"
+author: "WILLY OSUBENTO:TITUS MIKIYA"
+date: "2026-11-24"
+output: html_document
+---
+
+```{r include=FALSE}
+knitr::opts_chunk$set(
+  echo = TRUE,
+  warning = FALSE,
+  message = FALSE,
+  comment = NA
+)
+
+
+```
+# Load Data
+```{r}
+#Load packages
+library(readxl)
+library(dplyr)
+library(tidyr)
+library(tidyverse)
+library(psych)
+library(moments)
+library(ggplot2)
+library(FinTS)
+library(rugarch)
+#Load Data
+data_kengen<-read_xlsx("C:\\Users\\HP\\OneDrive\\Desktop\\Master Class\\Financial time series\\Kengen.xlsx")
+view(data_kengen)
+
+```
+# Data Cleaning
+
+```{r}
+#Data Cleaning
+data_kengen_cl<-data_kengen%>%
+  select_all()%>%
+  filter(complete.cases(.))%>%#Remove missing values
+  distinct()%>%#Removing duplicates
+  view()
+  
+```
+# Calculate the Log Returns
+```{r}
+#Log returns
+lndata_kengen <- data_kengen_cl%>%
+  arrange(DATE) %>%
+  mutate(               #Create a new variable Log returns
+    log_return = log(
+      `KenGen Co. Ltd  Ord. 2.50` /
+        lag(`KenGen Co. Ltd  Ord. 2.50`)#previous observations
+    )
+  )
+view(lndata_kengen)
+```
+# Plot of Log Returns
+```{r}
+#plot the log retuns
+ggplot(lndata_kengen, aes(x = DATE, y = log_return)) +
+  geom_line(color="green") +
+  labs(
+    title = "A plot of kengen log returns",
+    x = "Date",
+    y = "log returns"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(hjust = 0.5),
+    panel.grid = element_blank()
+  )
+#check the log returns
+lndata_kengen <- data_kengen_cl %>%
+  arrange(DATE) %>%
+  mutate(
+    log_return = log(
+      `KenGen Co. Ltd  Ord. 2.50` /
+        lag(`KenGen Co. Ltd  Ord. 2.50`)
+    )
+  ) %>%
+  filter(!is.na(log_return))
+#view(lgkengendata)
+#Votality clustering
+ggplot(lndata_kengen, aes(x = DATE, y =log_return )) +
+  geom_line(color = "brown", linewidth = 0.7) +
+  labs(
+    title = "Kengen Log Returns Volatility",
+    x = "Date",
+    y = "Log Return"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(hjust = 0.5),
+    panel.grid = element_blank()
+  )
+
+```
+# Calculate the Descriptive statistics
+```{r}
+describe(lndata_kengen$log_return)
+# Skewness
+skewness(lndata_kengen$log_return, na.rm = TRUE)
+
+# Kurtosis
+kurtosis(lndata_kengen$log_return, na.rm = TRUE)
+
+```
+# Auto correlation Function of returns
+```{r}
+#Autocorrelation of returns
+acf(lndata_kengen$log_return,
+    main = "ACF of KenGen Log Returns")
+
+#Heavy tails
+ggplot(lndata_kengen, aes(x = log_return)) +
+  geom_histogram(
+    aes(y = after_stat(density)),
+    bins = 50,
+    fill = "blue",
+    color = "white"
+  ) +
+  stat_function(
+    fun = dnorm,
+    args = list(
+      mean = mean(lndata_kengen$log_return),
+      sd = sd(lndata_kengen$log_return)
+    ),
+    color = "red",
+    linewidth = 1
+  ) +
+  coord_cartesian(
+    xlim = c(
+      quantile(lndata_kengen$log_return, 0.01),
+      quantile(lndata_kengen$log_return, 0.99)
+    )
+  ) +
+  labs(
+    title = "Heavy Tails in KenGen Log Returns",
+    x = "Log Return",
+    y = "Density"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(hjust = 0.5),
+    panel.grid = element_blank()
+  )
+
+```
+# Auto correlation Function of squared returns
+```{r}
+# Square the returns
+squared_returns <- lndata_kengen$log_return^2
+
+# Plot ACF of squared returns
+acf(squared_returns,
+    main = "ACF of Squared Returns",
+    lag.max = 30,
+    ci = 0.95,
+    col = "blue",
+    lwd = 2)
+
+
+```
+# Conditional mean model.
+```{r}
+# Fit a conditional mean model
+mean_model <- arima(lndata_kengen$log_return,
+order = c(1, 0, 1)
+)
+mean_model
+# Extract residuals
+X_t <- residuals(mean_model)
+# Examine squared residuals
+acf(X_t^2)
+# Ljung-Box test
+Box.test(
+X_t^2,
+lag = 12,
+type = "Ljung-Box"
+)
+# Engle’s ARCH LM test
+ArchTest(
+X_t,
+lags = 12,
+demean = FALSE
+)
+```
+# GARCH Model
+```{r}
+spec <- ugarchspec(
+  variance.model = list(
+    model = "sGARCH",
+    garchOrder = c(1, 1)
+  ),
+  mean.model = list(
+    armaOrder = c(1, 1),
+    include.mean = TRUE
+  ),
+  distribution.model = "std"
+)
+
+fit <- ugarchfit(
+  spec = spec,
+  data = lndata_kengen$log_return
+)
+
+show(fit)
+```
+
